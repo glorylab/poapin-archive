@@ -838,7 +838,7 @@ async function collectReferencedDrops(
     );
     if (
       response.schemaVersion !== "poapin-drop-detail-batch-v1" ||
-      response.snapshotId !== manifest.snapshots.holdings ||
+      response.snapshotId !== (manifest.snapshots.catalog ?? manifest.snapshots.holdings) ||
       !sameIntegerSet(response.requestedDropIds, requestedDropIds)
     ) {
       throw new Error("The Drop detail response did not match the requested snapshot.");

@@ -144,6 +144,34 @@ describe("personal archive browser collector", () => {
     },
   );
 
+  it("accepts a Drop batch from the catalog snapshot when it differs from the holdings snapshot", async () => {
+    installFetchFixture({ catalogSnapshot: "catalog-snapshot" });
+
+    const result = await collectPersonalArchive(
+      ADDRESS,
+      new AbortController().signal,
+      () => undefined,
+      { ownerIntervalMs: 0, browseIntervalMs: 0 },
+    );
+
+    expect(result.drops).toEqual([drop(), referencedDrop(77)]);
+    expect(result.unavailableDropIds).toEqual([88]);
+  });
+
+  it("rejects a Drop batch that answers with the holdings snapshot when a catalog snapshot exists", async () => {
+    installFetchFixture({
+      catalogSnapshot: "catalog-snapshot",
+      dropBatch: { snapshotId: SNAPSHOTS.holdings },
+    });
+
+    await expect(
+      collectPersonalArchive(ADDRESS, new AbortController().signal, () => undefined, {
+        ownerIntervalMs: 0,
+        browseIntervalMs: 0,
+      }),
+    ).rejects.toThrow("did not match the requested snapshot");
+  });
+
   it("resolves an owned Collection Drop from drop-stats when its item card is null", async () => {
     installFetchFixture({ ownedCollectionDropId: 66 });
 
@@ -182,6 +210,8 @@ describe("personal archive browser collector", () => {
 });
 
 interface FetchFixtureOptions {
+  /** A catalog snapshot that differs from the holdings snapshot; omitted means "same as holdings". */
+  catalogSnapshot?: string;
   holdingsSnapshot?: string;
   holdingsDrops?: Drop[];
   holdingsUnavailableDropIds?: number[];
@@ -193,12 +223,15 @@ function installFetchFixture(options: FetchFixtureOptions = {}) {
   return vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     const url = new URL(typeof input === "string" ? input : input.url, "https://poap.in");
     if (url.pathname.endsWith("/export/manifest")) {
-      return json(manifest(options.ownedCollectionDropId === undefined ? 0 : 1));
+      return json(
+        manifest(options.ownedCollectionDropId === undefined ? 0 : 1, options.catalogSnapshot),
+      );
     }
     if (url.pathname.endsWith("/export/holdings")) {
       return json({
         schemaVersion: "poapin-personal-holdings-page-v2",
         snapshotId: options.holdingsSnapshot ?? SNAPSHOTS.holdings,
+        catalogSnapshotId: options.catalogSnapshot,
         collectionsSnapshotId: SNAPSHOTS.collections,
         collectionsReleaseId: COLLECTIONS_RELEASE,
         address: ADDRESS,
@@ -253,7 +286,8 @@ function installFetchFixture(options: FetchFixtureOptions = {}) {
       expect(url.searchParams.get("ids")).toBe(requestedDropIds.join(","));
       const response: DropDetailBatchResponse = {
         schemaVersion: "poapin-drop-detail-batch-v1",
-        snapshotId: SNAPSHOTS.holdings,
+        // The Worker answers Drop details from the catalog snapshot.
+        snapshotId: options.catalogSnapshot ?? SNAPSHOTS.holdings,
         requestedDropIds,
         drops: requestedDropIds.filter((dropId) => dropId !== 88).map(referencedDrop),
         unavailableDropIds: [88],
@@ -353,12 +387,13 @@ function installFetchFixture(options: FetchFixtureOptions = {}) {
   });
 }
 
-function manifest(ownedCollections = 0): PersonalExportManifest {
+function manifest(ownedCollections = 0, catalogSnapshot?: string): PersonalExportManifest {
   return {
     schemaVersion: "poapin-personal-export-v1",
     address: ADDRESS,
-    snapshots: SNAPSHOTS,
+    snapshots: catalogSnapshot ? { ...SNAPSHOTS, catalog: catalogSnapshot } : SNAPSHOTS,
     sources: {
+      ...(catalogSnapshot ? { catalog: { snapshotId: catalogSnapshot } } : {}),
       holdings: {
         snapshotId: SNAPSHOTS.holdings,
       },

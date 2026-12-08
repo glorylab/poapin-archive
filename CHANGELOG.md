@@ -69,3 +69,12 @@ stable public contract exists.
   media through the Worker.
 - Open-source contribution, conduct, security, licensing, architecture,
   deployment, and data-import documentation.
+
+### Fixed
+
+- The personal-site ZIP export no longer stops at the Drop-detail stage with
+  "The Drop detail response did not match the requested snapshot." when the
+  catalog and Holdings snapshots have different identities. The Drop-detail
+  batch is now verified against the catalog snapshot, falling back to the
+  Holdings snapshot when the manifest has none, as the Holdings stage already
+  does.
